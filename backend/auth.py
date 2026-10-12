@@ -2,8 +2,8 @@ import os
 import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 from database import get_db
@@ -13,7 +13,9 @@ SECRET_KEY = "signal_clone_super_secret_key_scalar_labs_assignment"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = 30
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+# HTTPBearer configures Swagger UI (/docs) to use standard JWT Bearer token authentication
+http_bearer_scheme = HTTPBearer(auto_error=False)
+oauth2_scheme = http_bearer_scheme  # Backwards-compatibility alias
 
 
 def get_password_hash(password: str) -> str:
@@ -34,9 +36,21 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 
 
 def get_current_user(
-    token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)
+    request: Request,
+    auth_credentials: Optional[HTTPAuthorizationCredentials] = Depends(http_bearer_scheme),
+    db: Session = Depends(get_db),
 ) -> User:
     """Extracts and verifies the current authenticated user from JWT token."""
+    token: Optional[str] = None
+    if auth_credentials and auth_credentials.credentials:
+        token = auth_credentials.credentials
+    elif request and "authorization" in request.headers:
+        raw_header = request.headers.get("authorization", "").strip()
+        if raw_header.lower().startswith("bearer "):
+            token = raw_header[7:].strip()
+        elif raw_header:
+            token = raw_header
+
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
